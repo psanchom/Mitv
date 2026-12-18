@@ -1,0 +1,118 @@
+workflows:
+  ios-unsigned-ipa:
+    name: Build Unsigned iOS IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Generate Xcode project and install Pods
+        script: |
+          # v2.7 sin cast: Codemagic puede conservar archivos de variantes anteriores.
+          # Borra los restos antes de generar el proyecto; si no, aparece 'import GoogleCast'.
+          rm -f Sources/ChromecastCaster.swift Sources/AirPlayCaster.swift Sources/HlsProxy.swift
+          rm -rf Pods/google-cast-sdk
+          rm -rf derivedData
+
+          # Instala XcodeGen y genera el .xcodeproj desde project.yml
+          brew install xcodegen
+          xcodegen generate
+
+          # Instala las dependencias de CocoaPods y genera el .xcworkspace
+          pod install
+
+      - name: Permitir http en el proyecto (ATS)
+        script: |
+          B=/usr/libexec/PlistBuddy
+          $B -c "Delete :NSAppTransportSecurity" Info.plist 2>/dev/null || true
+          $B -c "Add :NSAppTransportSecurity dict" Info.plist
+          $B -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" Info.plist
+          echo "=== Info.plist del proyecto ==="
+          plutil -p Info.plist | grep -A4 NSAppTransportSecurity
+
+      - name: Build unsigned app
+        script: |
+          set -e
+          set -o pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME=MiIPTV
+          echo "=== Schemes del workspace ==="
+          xcodebuild -workspace "$WORKSPACE" -list
+          echo "Compilando workspace: $WORKSPACE | esquema: $SCHEME"
+
+          xcodebuild build \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/derivedData" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$CM_BUILD_DIR/build-unsigned.log" | tail -n 100
+
+          echo "=== Productos Release-iphoneos ==="
+          find "$CM_BUILD_DIR" "$HOME/Library/Developer/Xcode/DerivedData" -type d -path "*Release-iphoneos*" -print 2>/dev/null | head -n 60 || true
+          echo "=== Todos los .app ==="
+          find "$CM_BUILD_DIR" "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "*.app" -print 2>/dev/null | head -n 60 || true
+          APP_PATH=$(find "$CM_BUILD_DIR" "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "MiIPTV.app" -print -quit 2>/dev/null || true)
+          if [ -z "$APP_PATH" ]; then
+            APP_PATH=$(find "$CM_BUILD_DIR" "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "*.app" -print -quit 2>/dev/null || true)
+          fi
+          echo "APP_PATH=$APP_PATH"
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: xcodebuild termino pero no genero ningun .app (revisa el log de arriba)"
+            exit 1
+          fi
+
+      - name: Package IPA
+        script: |
+          APP_PATH=$(find "$CM_BUILD_DIR" "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "MiIPTV.app" -print -quit 2>/dev/null || true)
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find "$CM_BUILD_DIR" "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "*.app" -print -quit 2>/dev/null || true)
+          fi
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: no se encontro MiIPTV.app. Revisa el paso Build unsigned app."
+            tail -n 100 "$CM_BUILD_DIR/build-unsigned.log" 2>/dev/null || true
+            exit 1
+          fi
+          echo "APP_PATH=$APP_PATH"
+          if [ ! -f "$APP_PATH/Info.plist" ]; then
+            echo "ERROR: falta $APP_PATH/Info.plist"
+            exit 1
+          fi
+          if [ ! -f "$APP_PATH/web/index.html" ] || ! grep -q 'MiTv v-2.7' "$APP_PATH/web/index.html"; then
+            echo "ERROR: falta la web v2.7 dentro del .app"
+            exit 1
+          fi
+          echo "Modificando Info.plist en: $APP_PATH/Info.plist"
+
+          B=/usr/libexec/PlistBuddy
+          $B -c "Delete :NSAppTransportSecurity" "$APP_PATH/Info.plist" 2>/dev/null || true
+          $B -c "Add :NSAppTransportSecurity dict" "$APP_PATH/Info.plist"
+          $B -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$APP_PATH/Info.plist"
+
+          echo "=== VERIFICANDO PERMISOS HTTP ==="
+          $B -c "Print :NSAppTransportSecurity" "$APP_PATH/Info.plist"
+
+          rm -rf Payload MiTv-v-2.7.ipa MiTv-v-2.7.zip mitvios.ipa mitvios.zip
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          APP_NAME=$(basename "$APP_PATH")
+          if [ ! -f "Payload/$APP_NAME/Info.plist" ]; then
+            echo "ERROR: falta Payload/$APP_NAME/Info.plist; no se empaqueta un Payload vacio"
+            exit 1
+          fi
+          zip -qry MiTv-v-2.7.ipa Payload
+          if ! unzip -l MiTv-v-2.7.ipa | grep -q "Payload/$APP_NAME/Info.plist"; then
+            echo "ERROR: el IPA generado no contiene Info.plist"
+            exit 1
+          fi
+          echo "IPA OK: $(stat -f%z MiTv-v-2.7.ipa) bytes"
+          # copia .zip para poder bajarla desde Safari en el iPhone (luego se renombra a .ipa)
+          cp MiTv-v-2.7.ipa MiTv-v-2.7.zip
+
+    artifacts:
+      - MiTv-v-2.7.ipa
+      - MiTv-v-2.7.zip

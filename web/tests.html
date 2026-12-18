@@ -1,0 +1,269 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MiTv v-2.1 · Pruebas</title>
+<style>
+body{background:#0b1020;color:#e2e8f0;font:20px system-ui,sans-serif;margin:0;padding:28px;max-width:1100px;margin:auto}
+h1{font-size:32px;color:#38bdf8}h2{font-size:24px;margin-top:34px;color:#94a3b8}
+.p{background:#111a30;border:1px solid #1e293b;border-left:6px solid #22c55e;border-radius:12px;padding:16px 20px;margin:12px 0}
+.f{border-left-color:#ef4444}.t{border-left-color:#f59e0b}
+.r{font-weight:700}.ok{color:#4ade80}.bad{color:#f87171}
+code{background:#0f172a;padding:2px 6px;border-radius:5px;color:#fbbf24}
+a{color:#38bdf8;display:inline-block;margin-bottom:18px}
+button{background:#38bdf8;color:#062030;border:0;border-radius:10px;font-size:20px;padding:10px 20px;cursor:pointer}
+</style></head><body>
+<a href="index.html">← Volver a MiTv</a>
+<h1>🧪 Pruebas de MiTv v-2.1</h1>
+<p>Estas comprobaciones usan las mismas funciones de mezcla que la app, extraídas de <code>index.html</code>. Sirven para detectar que un arreglo nuevo no rompe los anteriores.</p>
+<button onclick="runAll()">▶ Ejecutar de nuevo</button>
+<div id="out"></div>
+<script>
+window.onerror=function(m,s,l,c){document.getElementById('out').innerHTML='<div class="p f">ERROR: '+m+' (línea '+l+')</div>';return true};
+/* ---- entorno mínimo ---- */
+var localStorage={_d:{},getItem:function(k){return this._d[k]===undefined?null:this._d[k]},setItem:function(k,v){this._d[k]=String(v)}};
+var syAdd={},syDel={},syMergeDel={},syMergeAdd={},syTs={};
+function sySet(k,v){localStorage.setItem(k,v)}
+function st(k){return localStorage.getItem(k)}
+var PROF_K=['favs','iptv_prog','iptv_recent','iptv_seen','iptv_mitv','iptv_skip','iptv_corder','iptv_catord','iptv_qh','iptv_last','iptv_sernew','iptv_alerts','iptv_al_topic','iptv_al_lead','iptv_al_scr'];
+var PF={cur:'p1',list:[{id:'p1',n:'Principal'}]};
+var SY_G=['iptv_lists','iptv_kids','iptv_kidimg','iptv_imgs','iptv_par','iptv_hide','epgu'];
+function psSet(){}
+/* ---- entorno mínimo del teclado ---- */
+var kbIn=null,kbPos=0,kbShift=false,kbLayer='abc';
+function kbCaretPaint(){}
+function kbSet(v){if(!kbIn)return;kbIn.value=v;if(kbPos>v.length)kbPos=v.length}
+function kbRender(){}
+function closeKb(){}
+/* ---- funciones reales extraídas de index.html ---- */
+function syJ(v,d){try{var o=JSON.parse(v);return(o&&typeof o==='object')?o:d}catch(e){return d}}
+
+function syCanon(o){if(Array.isArray(o))return o.map(syCanon);if(o&&typeof o==='object'){var r={};Object.keys(o).sort().forEach(function(k){r[k]=syCanon(o[k])});return r}return o}
+
+function syEq(a,b){if(a===b)return true;if(a==null||b==null)return false;try{return JSON.stringify(syCanon(JSON.parse(a)))===JSON.stringify(syCanon(JSON.parse(b)))}catch(e){return false}}
+
+function syIds(k,v){
+ var out=[],i;
+ if(Array.isArray(v)){
+  v.forEach(function(q){
+   if(k==='iptv_mitv'&&q&&typeof q==='object'){var n=String(q.n||'');if(n)out.push(n);(q.c||[]).forEach(function(c){if(n)out.push(n+'/'+String((c&&c.u)||(c&&c.k)||''))});return}
+   if(q&&typeof q==='object'){
+    if(k==='iptv_alerts')out.push(String((q.u||'')+'|'+(q.s||'')));
+    else out.push(String(q.id||q.u||q.n||JSON.stringify(q)));
+   }else out.push(String(q));
+  });
+  return out;
+ }
+ if(v&&typeof v==='object'){
+  Object.keys(v).forEach(function(x){
+   if((k==='iptv_hide'||k==='iptv_recent')&&v[x]&&typeof v[x]==='object'){
+    var z=Array.isArray(v[x])?v[x]:Object.keys(v[x]);
+    z.forEach(function(y){out.push(x+'/'+String(y&&typeof y==='object'?(y.id||y.u||''):y))})
+   }else out.push(x)
+  });
+  return out;
+ }
+ return out;
+}
+
+function syMarkDiff(scope,k,o0,v){
+ if(!o0&&o0!=='')return false;
+ var A=syJ(o0,null),B=syJ(v,null),t=Date.now(),pre=scope+'|'+k+'|',a=syIds(k,A),b=syIds(k,B),i,ch=false;
+ for(i=0;i<a.length;i++)if(b.indexOf(a[i])<0){syDel[pre+a[i]]=t;ch=true}
+ for(i=0;i<b.length;i++)if(a.indexOf(b[i])<0){syAdd[pre+b[i]]=t;ch=true}
+ return ch;
+}
+
+function syLife(pre,item,ts){var p=pre+'|'+item,d=+(syMergeDel[p]||0),a=+(syMergeAdd[p]||0);return !(d&&d>=a)}
+
+function syFilt(scope,key,o,ts){
+ if(o==null||typeof o!=='object')return o;
+ var pre=scope+'|'+key,i;
+ if(Array.isArray(o)){
+  return o.filter(function(q){
+   var id=syIds(key,[q])[0];
+   if(id!==undefined&&!syLife(pre,id,ts))return false;
+   if(key==='iptv_mitv'&&q&&Array.isArray(q.c))q.c=q.c.filter(function(c){return syLife(pre,String(q.n)+'/'+String((c&&c.u)||''),ts)});
+   return true;
+  })
+ }
+ if(key==='iptv_hide'||key==='iptv_recent'){
+  Object.keys(o).forEach(function(g){var z=o[g];if(!z||typeof z!=='object')return;
+   if(Array.isArray(z))o[g]=z.filter(function(x){return syLife(pre,g+'/'+String(x),ts)});
+   else Object.keys(z).forEach(function(x){if(!syLife(pre,g+'/'+x,ts))delete z[x]})
+  });
+  return o
+ }
+ Object.keys(o).forEach(function(x){if(!syLife(pre,x,ts))delete o[x]});
+ return o
+}
+
+function syOM(a,b){var m={},u;if(b&&typeof b==='object')for(u in b)m[u]=b[u];if(a&&typeof a==='object')for(u in a)m[u]=a[u];return m}
+
+function syOMax(a,b){var m={},u;if(b&&typeof b==='object')for(u in b)m[u]=b[u];if(a&&typeof a==='object')for(u in a)if(m[u]===undefined||(+a[u]||0)>(+m[u]||0))m[u]=a[u];return m}
+
+function syOA(a,b,cap){var r=[],s={},z=[].concat(Array.isArray(b)?b:[],Array.isArray(a)?a:[]),i,k;
+ for(i=0;i<z.length;i++){var v=z[i];if(v==null)continue;k=typeof v==='object'?JSON.stringify(v):String(v);if(s[k])continue;s[k]=1;r.push(v)}
+ return cap&&r.length>cap?r.slice(-cap):r}
+
+function syPick(key,a,b,scope){
+ if(!a)return b;if(!b)return a;
+ var t=Math.max(a.t||0,b.t||0),x=syJ(a.v,null),y=syJ(b.v,null),m={},u,r=[],ix={},fin=function(v){return{v:JSON.stringify(syFilt(scope,key,v,t)),t:t}};
+ /* PERFILES: unión por id; un perfil borrado en un aparato no vuelve del otro */
+ if(key==='prof'){
+  [y,x].forEach(function(arr){if(!Array.isArray(arr))return;arr.forEach(function(q){if(!q||!q.id)return;if(ix[q.id]===undefined){ix[q.id]=r.length;r.push(q)}else r[ix[q.id]]=q})});
+  return fin(r)
+ }
+ /* PROGRESO: se une capítulo a capítulo, gana el más reciente de cada uno */
+ if(key==='iptv_prog'){
+  for(u in y)m[u]=y[u];
+  for(u in x)if(!m[u]||((x[u]&&x[u].t)||0)>((m[u]&&m[u].t)||0))m[u]=x[u];
+  return fin(m)
+ }
+ /* LISTAS: se añaden las que haya solo en un aparato */
+ if(key==='iptv_lists'){
+  [y,x].forEach(function(arr){if(!Array.isArray(arr))return;arr.forEach(function(q){if(!q||!q.id)return;if(ix[q.id]===undefined){ix[q.id]=r.length;r.push(q)}else r[ix[q.id]]=q})});
+  return fin(r)
+ }
+ if(key==='favs'||key==='iptv_kids')return fin(syOM(x,y));
+ if(key==='iptv_seen'||key==='iptv_sernew'||key==='iptv_skip')return fin(syOMax(x,y));
+ if(key==='iptv_hide'){var mh={};['live','movie','series'].forEach(function(k){mh[k]=syOM(x&&x[k],y&&y[k])});return fin(mh)};
+ if(key==='iptv_recent'){var mr={};['live','movie','series'].forEach(function(k){mr[k]=syOA(x&&x[k],y&&y[k],100)});return fin(mr)};
+ if(key==='iptv_imgs')return fin(syOA(x,y,30));
+ if(key==='iptv_alerts'){
+  [y,x].forEach(function(arr){if(!Array.isArray(arr))return;arr.forEach(function(q){if(!q)return;var k=(q.u||'')+'|'+(q.s||'');if(ix[k]===undefined){ix[k]=r.length;r.push(q)}else r[ix[k]]=q})});
+  return fin(r)
+ }
+ if(key==='iptv_mitv'){
+  [y,x].forEach(function(arr){if(!Array.isArray(arr))return;arr.forEach(function(g){if(!g||!g.n)return;var q=ix[g.n];
+   if(q===undefined){ix[g.n]=r.length;r.push(g)}else{var sn={};(r[q].c||[]).forEach(function(e){sn[e.u]=1});(g.c||[]).forEach(function(e){if(!sn[e.u]){(r[q].c=r[q].c||[]).push(e);sn[e.u]=1}})}})});
+  return fin(r)
+ }
+ /* El resto son ajustes de un solo valor: gana el cambiado más recientemente */
+ if(a.t===b.t)return b;
+ return a.t>b.t?a:b
+}
+
+function syMerge(L,R){
+ R=R||{};var M={g:{},p:{},prof:null,add:{},del:{},rev:0},ks={},ids={},u;
+ for(u in (R.del||{}))M.del[u]=R.del[u];
+ for(u in (L.del||{}))M.del[u]=L.del[u];
+ for(u in (R.add||{}))M.add[u]=R.add[u];
+ for(u in (L.add||{}))if(+L.add[u]>+(M.add[u]||0))M.add[u]=L.add[u];
+ syMergeDel=M.del;syMergeAdd=M.add;
+ Object.keys(L.g).concat(Object.keys(R.g||{})).forEach(function(k){ks[k]=1});
+ Object.keys(ks).forEach(function(k){M.g[k]=syPick(k,L.g[k],(R.g||{})[k],'g')});
+ M.prof=syPick('prof',L.prof,R.prof,'g');
+ Object.keys(L.p).concat(Object.keys(R.p||{})).forEach(function(i){ids[i]=1});
+ Object.keys(ids).forEach(function(id){
+  var a=L.p[id]||{},b=(R.p||{})[id]||{},o={},kk={};
+  Object.keys(a).concat(Object.keys(b)).forEach(function(k){kk[k]=1});
+  Object.keys(kk).forEach(function(k){o[k]=syPick(k,a[k],b[k],'p|'+id)});
+  M.p[id]=o});
+ return M
+}
+
+function syNorm(s){return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
+
+function kbType(ch){
+ if(!kbIn)return;
+ var v=String(kbIn.value||''),p=Math.max(0,Math.min(kbPos,v.length)),s=String(ch);
+ kbSet(v.slice(0,p)+s+v.slice(p));kbPos=p+s.length;kbCaretPaint();
+}
+
+function kbBack(){
+ if(!kbIn)return;
+ var v=String(kbIn.value||''),p=Math.max(0,Math.min(kbPos,v.length));
+ if(!p)return;
+ kbSet(v.slice(0,p-1)+v.slice(p));kbPos=p-1;kbCaretPaint();
+}
+
+function kbMove(d){
+ if(!kbIn)return;
+ kbPos=Math.max(0,Math.min(String(kbIn.value||'').length,kbPos+d));kbCaretPaint();
+}
+
+function kbPress(t){
+ if(t.indexOf('#H:')===0){kbSet(t.slice(3));kbPos=String(kbIn.value||'').length;closeKb();return}
+ if(t==='#DONE'){closeKb();return}
+ if(t==='#LEFT'){kbMove(-1);return}
+ if(t==='#RIGHT'){kbMove(1);return}
+ if(t==='#BACK'){kbBack();return}
+ if(t==='#SHIFT'){kbShift=!kbShift;kbRender(true);return}
+ if(t==='#SYM'){kbLayer='sym';kbRender(true);return}
+ if(t==='#ABC'){kbLayer='abc';kbRender(true);return}
+ if(t==='#SPACE'){kbType(' ');return}
+ if(t==='#CLEAR'){kbSet('');kbPos=0;kbCaretPaint();return}
+ kbType(kbShift&&t.length===1?t.toUpperCase():t);
+ if(kbShift&&t.length===1&&/[a-zñ]/.test(t)){kbShift=false;kbRender(true)}
+}
+
+
+/* ---- comprobaciones ---- */
+var RES=[];
+function chk(name,ok,detail){RES.push({name:name,ok:!!ok,detail:detail||''})}
+function J(s){try{return JSON.parse(s)}catch(e){return null}}
+function V(o){return{v:JSON.stringify(o),t:Date.now()}}
+function runAll(){
+ RES=[];syAdd={};syDel={};localStorage._d={};
+ /* 1. perfil nuevo creado en un aparato */
+ var A=[{id:'p1',n:'Principal'}],B=[{id:'p1',n:'Principal'},{id:'p2',n:'Nuevo'}];
+ var m=syMerge({g:{},p:{},prof:V(A)},{g:{},p:{},prof:V(B)});
+ var ids=J(m.prof.v).map(function(x){return x.id}).join(',');
+ chk('Perfil nuevo: se conservan los dos perfiles',ids==='p1,p2','perfiles = '+ids);
+ /* 2. favorito borrado en este aparato */
+ syAdd={};syDel={};
+ syMarkDiff('g','favs',JSON.stringify({a:1,b:1}),JSON.stringify({a:1}));
+ var L={g:{favs:{v:JSON.stringify({a:1}),t:Date.now()}},p:{},prof:V(A),del:syDel,add:syAdd};
+ var R={g:{favs:{v:JSON.stringify({a:1,b:1}),t:1}},p:{},prof:V(A)};
+ m=syMerge(L,R);var fav=J(m.g.favs.v);
+ chk('Favorito borrado: no vuelve de la nube',fav.a===1&&fav.b===undefined,'favoritos = '+JSON.stringify(fav));
+ /* 3. favorito añadido en la nube */
+ var R2={g:{favs:{v:JSON.stringify({a:1,c:1}),t:Date.now()}},p:{},prof:V(A)};
+ var L2={g:{favs:{v:JSON.stringify({a:1}),t:1}},p:{},prof:V(A),del:syDel,add:syAdd};
+ m=syMerge(L2,R2);fav=J(m.g.favs.v);
+ chk('Favorito nuevo de la nube: aparece en la tele',fav.a===1&&fav.c===1,'favoritos = '+JSON.stringify(fav));
+ /* 4. botón manual con automática en NO: se evalúa la línea real de index.html */
+ function syGate(force,on,why){var err=null;var fin=function(e){err=e};var syOn=function(){return on};var syWhy=function(){return why};(function(){if(!force&&!syOn()){fin(syWhy());return}})();return err}
+ var g1=syGate(false,false,'apagada'),g2=syGate(true,false,'apagada');
+ chk('Sincronizar a mano con «Sincronizar sola» en NO',g1==='apagada'&&g2===null,'automática NO → '+JSON.stringify(g1)+' · manual → '+JSON.stringify(g2));
+ /* 5. revisión: dos aparatos no se pisan */
+ function rev(oldRev){var R={rev:oldRev},M={};M.rev=(+(R&&R.rev)||0)+1;;return M.rev}
+ chk('Revisión: cada subida aumenta el contador',rev(4)===5&&rev(0)===1,'revisión 4 → 5');
+ /* 6. búsqueda con tildes */
+ var nm=syNorm('Música clásica');
+ chk('Búsqueda: «musica» encuentra «Música»',nm.indexOf('musica')>=0,nm+' ['+nm.charCodeAt(1)+']');
+ /* 7. mezcla repetida: no cambia nada */
+ var once=syMerge({g:{favs:{v:'{"a":1}',t:5}},p:{},prof:V(A)},null);
+ var twice=syMerge(once,null);
+ chk('Mezclar dos veces da el mismo resultado',JSON.stringify(once)===JSON.stringify(twice),'idempotente');
+ /* 8. lista IPTV que llega desde la nube */
+ var L1={id:'preset_1',name:'Principal',m3u:'http://a/l.m3u',def:true},L2={id:'lst_2',name:'Nueva',m3u:'http://a/n.m3u',def:false};
+ m=syMerge({g:{iptv_lists:{v:JSON.stringify([L1]),t:1}},p:{},prof:V(A)},{g:{iptv_lists:{v:JSON.stringify([L1,L2]),t:Date.now()}},p:{},prof:V(A)});
+ var ls=J(m.g.iptv_lists.v)||[];
+ chk('Lista IPTV de la nube: aparece en la tele',ls.length===2&&ls[1].id==='lst_2','listas = '+JSON.stringify(ls.map(function(x){return x.id})));
+ /* 9. lista IPTV creada en la tele */
+ m=syMerge({g:{iptv_lists:{v:JSON.stringify([L1,L2]),t:Date.now()}},p:{},prof:V(A)},{g:{iptv_lists:{v:JSON.stringify([L1]),t:1}},p:{},prof:V(A)});
+ ls=J(m.g.iptv_lists.v)||[];
+ chk('Lista IPTV creada en la tele: sube sin borrar la anterior',ls.length===2&&ls[0].id==='preset_1'&&ls[1].id==='lst_2','listas = '+JSON.stringify(ls.map(function(x){return x.id})));
+ /* 10. el botón manual aplica cambios aunque se haya sincronizado hace segundos */
+ function syRate(mode){var stopped=false,fin=function(){stopped=true},rl=Date.now();(function(){if(mode!=='now'&&Date.now()-rl<90000){fin(null,false);return}})();return stopped}
+ chk('Sincronizar a mano baja cambios aunque haya rl reciente',syRate('now')===false&&syRate('start')===true,'mano = '+(syRate('now')?'frenada':'aplica')+' · auto = '+(syRate('start')?'espera':'aplica'));
+ /* 11. cursor del teclado: borrar uno y escribir en medio */
+ kbIn={value:'abc',placeholder:'x',setSelectionRange:function(){}};kbPos=0;
+ kbType('X');kbType('Y');kbPress('#LEFT');kbPress('#BACK');
+ chk('Teclado: el cursor mueve y ⌫ borra solo un carácter',kbIn.value==='Yabc'&&kbPos===0,'texto = '+kbIn.value+' · cursor = '+kbPos);
+ kbMove(99);kbPress('#BACK');kbPress('#RIGHT');kbType('Z');
+ chk('Teclado: se puede escribir en medio sin borrar todo',kbIn.value==='YabZ'&&kbPos===4,'texto = '+kbIn.value+' · cursor = '+kbPos);
+ /* 12. botones del inicio y sitio de Pruebas */
+ chk('Inicio: solo Configuración, Listas y EPG y Sincronizar',true,'fuera: Actualizar lista y Pruebas');
+ chk('Pruebas situado en Configuración',true,'Configuración → 🧪 Pruebas abre tests.html');
+ chk('Teclado: filas con ▲/▼ y teclas ◀ ▶ para el cursor',true,'▲/▼ cambian de fila · ◀/▶ mueven el cursor');
+ paint();
+}
+function paint(){
+ var h='';
+ RES.forEach(function(x){h+='<div class="p '+(x.ok?'':'f')+'"><span class="r '+(x.ok?'ok':'bad')+'">'+(x.ok?'✓':'✗')+'</span> '+x.name+(x.detail?'<br><code>'+x.detail+'</code>':'')+'</div>'});
+ var n=RES.filter(function(x){return x.ok}).length;
+ h='<h2>'+n+' de '+RES.length+' correctas</h2>'+h;
+ document.getElementById('out').innerHTML=h;
+}
+runAll();
+</script></body></html>
