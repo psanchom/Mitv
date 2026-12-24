@@ -11,6 +11,8 @@ workflows:
           # v2.7 sin cast: Codemagic puede conservar archivos de variantes anteriores.
           # Borra los restos antes de generar el proyecto; si no, aparece 'import GoogleCast'.
           rm -f Sources/ChromecastCaster.swift Sources/AirPlayCaster.swift Sources/HlsProxy.swift
+          # Restos de otra app (Diablo IV): rompen la compilación de MiTv
+          rm -f Sources/App.swift Sources/Datos.swift
           rm -rf Pods/google-cast-sdk
           rm -rf derivedData
 
